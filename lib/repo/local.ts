@@ -1,11 +1,46 @@
 import type { AlertPlan } from "../alerts";
-import { todayISO } from "../dates";
+import { addDays, daysBetween, todayISO } from "../dates";
 import { planMovement, type MovementInput } from "../movements";
-import { buildSeed, DEMO_SHOP_ID } from "../seed";
+import { buildSeed, DEMO_SHOP_ID, SEED_BATCH_KEYS, SEED_PRODUCT_NAMES } from "../seed";
 import type { AppData, AppNotification, Batch, ISODate, Movement, Product, Settings } from "../types";
 import { RepoError, type Repo } from "./types";
 
 const KEY = "expirix:demo:v1";
+const SEEDED_KEY = "expirix:demo:seeded-on";
+
+const shiftTs = (ts: string, n: number) => addDays(ts.slice(0, 10), n) + ts.slice(10);
+
+/**
+ * The demo inventory is built relative to the day it was first opened. When the demo is opened on a later day,
+ * move every date forward by the same number of days so expired / expiring-soon examples stay true to today.
+ */
+export function rebaseDemo(d: AppData, from: ISODate, to: ISODate): AppData {
+  const n = daysBetween(from, to);
+  if (!n) return d;
+  // only the built-in sample data moves; anything the user added keeps its real dates
+  const nameOf = new Map(d.products.map((p) => [p.id, p.name]));
+  const isSeedBatch = (b: Batch) => SEED_BATCH_KEYS.has(`${nameOf.get(b.product_id)}|${b.batch_no}`);
+  const moved = new Set(d.batches.filter(isSeedBatch).map((b) => b.id));
+  return {
+    ...d,
+    products: d.products.map((p) => (SEED_PRODUCT_NAMES.has(p.name) ? { ...p, created_at: shiftTs(p.created_at, n) } : p)),
+    batches: d.batches.map((b) =>
+      moved.has(b.id)
+        ? {
+            ...b,
+            purchase_date: b.purchase_date ? addDays(b.purchase_date, n) : b.purchase_date,
+            mfg_date: b.mfg_date ? addDays(b.mfg_date, n) : b.mfg_date,
+            expiry_date: addDays(b.expiry_date, n),
+            created_at: shiftTs(b.created_at, n),
+          }
+        : b,
+    ),
+    movements: d.movements.map((m) =>
+      SEED_PRODUCT_NAMES.has(m.product_name) && (!m.batch_id || moved.has(m.batch_id)) ? { ...m, created_at: shiftTs(m.created_at, n) } : m,
+    ),
+    notifications: [], // regenerated from the shifted dates
+  };
+}
 
 function read(): AppData {
   let raw: string | null = null;
@@ -17,14 +52,50 @@ function read(): AppData {
   if (raw) {
     try {
       const parsed = JSON.parse(raw) as AppData;
-      if (parsed && Array.isArray(parsed.products) && Array.isArray(parsed.batches) && parsed.settings) return parsed;
+      if (parsed && Array.isArray(parsed.products) && Array.isArray(parsed.batches) && parsed.settings) {
+        const today = todayISO("Asia/Kolkata");
+        let seeded: string | null = null;
+        try {
+          seeded = localStorage.getItem(SEEDED_KEY);
+        } catch {
+          /* ignore */
+        }
+        if (seeded && /^\d{4}-\d{2}-\d{2}$/.test(seeded) && seeded < today) {
+          const moved = rebaseDemo(parsed, seeded, today);
+          write(moved);
+          markSeeded(today);
+          return moved;
+        }
+        if (!seeded) {
+          // demo opened before this feature existed: the sample milk batch "AM-A" always expires on the seed day
+          const anchor = parsed.batches.find((b) => b.batch_no === "AM-A");
+          const day = anchor && anchor.expiry_date < today ? anchor.expiry_date : today;
+          markSeeded(day);
+          if (day < today) {
+            const moved = rebaseDemo(parsed, day, today);
+            write(moved);
+          markSeeded(today);
+            return moved;
+          }
+        }
+        return parsed;
+      }
     } catch {
       /* fall through and re-seed */
     }
   }
   const fresh = buildSeed(todayISO("Asia/Kolkata"));
   write(fresh);
+  markSeeded(todayISO("Asia/Kolkata"));
   return fresh;
+}
+
+function markSeeded(day: string) {
+  try {
+    localStorage.setItem(SEEDED_KEY, day);
+  } catch {
+    /* ignore */
+  }
 }
 
 function write(data: AppData) {
@@ -144,6 +215,7 @@ export const localRepo: Repo = {
     const fresh = buildSeed(today, DEMO_SHOP_ID);
     fresh.settings = { ...fresh.settings, ...pickPrefs(d.settings) };
     write(fresh);
+    markSeeded(today);
   },
 };
 

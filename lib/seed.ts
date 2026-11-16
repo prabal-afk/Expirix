@@ -70,6 +70,10 @@ const WASTE: [string, "expired_removed" | "damaged", number, number][] = [
   ["Kurkure Masala Munch 90g", "expired_removed", 12, 160],
 ];
 
+/** "product name|batch no" of every sample batch, so the demo can tell sample data from what a user added. */
+export const SEED_BATCH_KEYS: ReadonlySet<string> = new Set(ROWS.flatMap((r) => r[8].map((b) => `${r[0]}|${b[4]}`)));
+export const SEED_PRODUCT_NAMES: ReadonlySet<string> = new Set(ROWS.map((r) => r[0]));
+
 const ts = (date: ISODate, hourUtc = 4) => `${date}T${String(hourUtc).padStart(2, "0")}:30:00.000Z`;
 
 /**

@@ -244,3 +244,18 @@ describe("form validation", () => {
     expect(validateBatchForm({ ...ok, mfg_date: "2026-12-01" }, "add").ok).toBe(false);
   });
 });
+
+import { rebaseDemo } from "../lib/repo/local";
+import { buildSeed as _bs } from "../lib/seed";
+import { daysBetween as _db } from "../lib/dates";
+
+describe("demo re-basing", () => {
+  it("keeps expired / expiring examples true on a later day", () => {
+    const old = _bs("2026-11-12", "demo-shop", (() => { let i = 0; return () => `id${i++}`; })());
+    const moved = rebaseDemo(old, "2026-11-12", "2026-11-17");
+    const fresh = _bs("2026-11-17", "demo-shop", (() => { let i = 0; return () => `id${i++}`; })());
+    const days = (d: typeof old) => d.batches.map((b) => _db("2026-11-17", b.expiry_date));
+    expect(days(moved)).toEqual(days(fresh));
+    expect(moved.notifications).toEqual([]);
+  });
+});
