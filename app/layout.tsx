@@ -13,7 +13,14 @@ const introScript = `try{if(!localStorage.getItem("${INTRO_KEY}")&&!matchMedia("
 export const metadata: Metadata = {
   title: "Expirix — Track Expiry. Reduce Waste. Sell Fresh.",
   description: "Simple expiry-date and stock tracking for kirana stores and small shops.",
-  icons: { apple: "/icon-192.png" },
+  icons: {
+    icon: [
+      { url: "/icon.svg", type: "image/svg+xml" },
+      { url: "/icon-192.png", sizes: "192x192", type: "image/png" },
+    ],
+    shortcut: "/favicon.ico",
+    apple: "/icon-192.png",
+  },
   appleWebApp: { capable: true, title: "Expirix", statusBarStyle: "default" },
 };
 
